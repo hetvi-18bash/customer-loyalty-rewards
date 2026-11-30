@@ -77,8 +77,10 @@ try {
 
 pageStart('Customer rewards', false, true);
 ?>
-<h1>Your rewards</h1>
-<p class="muted">Welcome, <?= escape($account['name']) ?>.</p>
+<header class="page-heading">
+    <h1>Your rewards</h1>
+    <p class="muted">Welcome, <?= escape($account['name']) ?>.</p>
+</header>
 <?php showFeedback($errorMessage, readNotice()); ?>
 <?php if ($available): ?>
     <div class="customer-grid">
@@ -130,7 +132,7 @@ pageStart('Customer rewards', false, true);
                             <strong><?= $entry['suffix'] !== null
                                 ? 'Box code ending ' . escape($entry['suffix'])
                                 : escape($entry['name']) ?></strong>
-                            <span><?= $entry['delta'] > 0 ? '+' : '' ?><?= escape($entry['delta']) ?> points</span>
+                            <span class="point-delta <?= $entry['delta'] > 0 ? 'earned' : 'spent' ?>"><?= $entry['delta'] > 0 ? '+' : '' ?><?= escape($entry['delta']) ?> points</span>
                         </div>
                         <span class="muted"><?= escape($entry['created_at']) ?><?= $entry['suffix'] === null
                             ? ($entry['fulfilled_at'] === null ? ' · Pending' : ' · Fulfilled') : '' ?></span>

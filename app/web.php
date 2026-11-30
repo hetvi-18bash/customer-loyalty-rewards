@@ -4,11 +4,16 @@ declare(strict_types=1);
 
 function startWeb(): void
 {
+    if (($_SERVER['PATH_INFO'] ?? '') !== '') {
+        http_response_code(404);
+        header('Content-Type: text/plain; charset=UTF-8');
+        exit('Page not found.');
+    }
     header('Content-Type: text/html; charset=UTF-8');
     header('Cache-Control: no-store');
     header('Referrer-Policy: no-referrer');
     header('X-Content-Type-Options: nosniff');
-    header("Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
+    header("Content-Security-Policy: default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
     session_start([
         'use_strict_mode' => 1,
         'cookie_httponly' => true,

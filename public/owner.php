@@ -87,163 +87,180 @@ if ($available) {
 
 pageStart('Factory dashboard', true, true);
 ?>
-<h1>Factory dashboard</h1>
-<?php showFeedback($errorMessage, readNotice()); ?>
-<?php if ($available): ?>
-    <nav class="pagenav" aria-label="Dashboard sections">
-        <a href="#issue">Issue box codes</a>
-        <a href="#rewards">Manage rewards</a>
-        <a href="#redemptions">Redemptions</a>
-        <a href="#boxes">Box code activity</a>
-    </nav>
-    <div class="metrics" aria-label="Program totals">
-        <div class="metric"><strong><?= escape($metrics['issued']) ?></strong>Issued codes</div>
-        <div class="metric"><strong><?= escape($metrics['claimed']) ?></strong>Claimed codes</div>
-        <div class="metric"><strong><?= escape($metrics['outstanding']) ?></strong>Unspent points</div>
-        <div class="metric"><strong><?= escape($metrics['pending']) ?></strong>Pending rewards</div>
-    </div>
-
-    <?php if ($issued !== null): ?>
-        <section class="panel receipt">
-            <h2>Box codes for batch #<?= escape($issued['id']) ?></h2>
-            <label>Copy these codes before leaving. Print one inside each sealed box.
-                <textarea rows="<?= min(12, count($issued['codes']) + 1) ?>" readonly spellcheck="false"><?= escape(implode("\n", $issued['codes'])) ?></textarea>
-            </label>
-        </section>
+<div class="owner-layout">
+    <?php if ($available): ?>
+        <aside class="dashboard-rail">
+            <nav class="dashboard-nav" aria-label="Dashboard sections">
+                <a href="#overview">Overview</a>
+                <a href="#issue">Issue box codes</a>
+                <a href="#rewards">Manage rewards</a>
+                <a href="#redemptions">Redemptions</a>
+                <a href="#boxes">Box code activity</a>
+            </nav>
+        </aside>
     <?php endif; ?>
+    <div class="dashboard-content<?= $available ? '' : ' dashboard-unavailable' ?>" id="overview">
+        <header class="page-heading"><h1>Factory dashboard</h1></header>
+        <?php showFeedback($errorMessage, readNotice()); ?>
+        <?php if ($available): ?>
+            <div class="metrics" aria-label="Program totals">
+                <div class="metric"><strong><?= escape($metrics['issued']) ?></strong>Issued codes</div>
+                <div class="metric"><strong><?= escape($metrics['claimed']) ?></strong>Claimed codes</div>
+                <div class="metric"><strong><?= escape($metrics['outstanding']) ?></strong>Unspent points</div>
+                <div class="metric"><strong><?= escape($metrics['pending']) ?></strong>Pending rewards</div>
+            </div>
 
-    <div class="section-stack">
-        <div class="grid-two" id="issue">
-            <section class="panel">
-                <h2>Add a product</h2>
-                <form class="stack" method="post">
-                    <?php csrfField(); ?>
-                    <label>Product name <input name="name" maxlength="100" required></label>
-                    <label>Points per box <input type="number" name="points" min="1" max="10000" required></label>
-                    <button name="action" value="product">Add product</button>
-                </form>
-            </section>
-            <section class="panel">
-                <h2>Issue box codes</h2>
-                <?php if ($products === []): ?>
-                    <p class="muted">Add a product to start issuing codes.</p>
-                <?php else: ?>
-                    <form class="stack" method="post">
-                        <?php csrfField(); ?>
-                        <label>Product <select name="product">
-                            <?php foreach ($products as $product): ?>
-                                <option value="<?= escape($product['id']) ?>"><?= escape($product['name']) ?> · <?= escape($product['points']) ?> points</option>
-                            <?php endforeach; ?>
-                        </select></label>
-                        <label>Number of codes <input type="number" name="quantity" min="1" max="25" value="1" required></label>
-                        <button name="action" value="issue">Issue codes</button>
-                    </form>
-                <?php endif; ?>
-            </section>
-        </div>
+            <?php if ($issued !== null): ?>
+                <section class="panel receipt">
+                    <h2>Box codes for batch #<?= escape($issued['id']) ?></h2>
+                    <label>Copy these codes before leaving. Print one inside each sealed box.
+                        <textarea rows="<?= min(12, count($issued['codes']) + 1) ?>" readonly spellcheck="false"><?= escape(implode("\n", $issued['codes'])) ?></textarea>
+                    </label>
+                </section>
+            <?php endif; ?>
 
-        <div class="grid-two" id="rewards">
-            <section class="panel">
-                <h2>Add a reward</h2>
-                <form class="stack" method="post">
-                    <?php csrfField(); ?>
-                    <label>Reward name <input name="name" maxlength="100" required></label>
-                    <label>Point cost <input type="number" name="cost" min="1" max="10000" required></label>
-                    <label>Starting stock <input type="number" name="stock" min="0" max="10000" required></label>
-                    <button name="action" value="reward">Add reward</button>
-                </form>
-            </section>
-            <section class="panel">
-                <h2>Reward catalog</h2>
-                <?php if ($rewards === []): ?><p class="muted">Add a reward so customers can spend points.</p><?php endif; ?>
-                <ul class="entries">
-                    <?php foreach ($rewards as $reward): ?>
-                        <li>
-                            <div class="row"><strong><?= escape($reward['name']) ?></strong><span><?= escape($reward['stock']) ?> in stock</span></div>
-                            <form class="reward-edit" method="post">
+            <div class="section-stack">
+                <div class="grid-two" id="issue">
+                    <section class="panel">
+                        <h2>Add a product</h2>
+                        <form class="stack" method="post">
+                            <?php csrfField(); ?>
+                            <label>Product name <input name="name" maxlength="100" required></label>
+                            <label>Points per box <input type="number" name="points" min="1" max="10000" required></label>
+                            <button name="action" value="product">Add product</button>
+                        </form>
+                    </section>
+                    <section class="panel">
+                        <h2>Issue box codes</h2>
+                        <?php if ($products === []): ?>
+                            <p class="muted">Add a product to start issuing codes.</p>
+                        <?php else: ?>
+                            <form class="stack" method="post">
                                 <?php csrfField(); ?>
-                                <input type="hidden" name="reward" value="<?= escape($reward['id']) ?>">
-                                <label>Point cost <input type="number" name="cost" min="1" max="10000" value="<?= escape($reward['cost']) ?>" required></label>
-                                <label>Units to add <input type="number" name="restock" min="0" max="10000" value="0" required></label>
-                                <label>Visibility <select name="active">
-                                    <option value="1" <?= $reward['active'] ? 'selected' : '' ?>>Visible</option>
-                                    <option value="0" <?= !$reward['active'] ? 'selected' : '' ?>>Hidden</option>
+                                <label>Product <select name="product">
+                                    <?php foreach ($products as $product): ?>
+                                        <option value="<?= escape($product['id']) ?>"><?= escape($product['name']) ?> · <?= escape($product['points']) ?> points</option>
+                                    <?php endforeach; ?>
                                 </select></label>
-                                <button class="compact" name="action" value="update_reward">Save reward</button>
-                            </form>
-                        </li>
-                    <?php endforeach; ?>
-                </ul>
-            </section>
-        </div>
-
-        <section class="panel" id="redemptions">
-            <h2>Redemptions</h2>
-            <?php if ($claims === []): ?><p class="muted">Redeemed rewards will appear here.</p><?php endif; ?>
-            <ul class="entries">
-                <?php foreach ($claims as $claim): ?>
-                    <li class="row">
-                        <div>
-                            <strong>#<?= escape($claim['id']) ?> · <?= escape($claim['reward']) ?></strong>
-                            <div class="muted"><?= escape($claim['name']) ?> · <?= escape($claim['email']) ?> · <?= escape($claim['cost']) ?> points</div>
-                            <div class="muted"><?= escape($claim['created_at']) ?> · <?= $claim['fulfilled_at'] === null ? 'Pending' : 'Fulfilled' ?></div>
-                        </div>
-                        <?php if ($claim['fulfilled_at'] === null): ?>
-                            <form method="post">
-                                <?php csrfField(); ?>
-                                <input type="hidden" name="redemption" value="<?= escape($claim['id']) ?>">
-                                <button class="compact" name="action" value="fulfill">Mark fulfilled</button>
+                                <label>Number of codes <input type="number" name="quantity" min="1" max="25" value="1" required></label>
+                                <button name="action" value="issue">Issue codes</button>
                             </form>
                         <?php endif; ?>
-                    </li>
-                <?php endforeach; ?>
-            </ul>
-        </section>
+                    </section>
+                </div>
 
-        <section class="panel" id="boxes">
-            <h2>Box code activity</h2>
-            <?php if ($batches === []): ?><p class="muted">Issued batches and their claim status will appear here.</p><?php endif; ?>
-            <?php if ($batches !== []): ?>
-                <form class="row" method="get" action="owner.php#boxes">
-                    <label>Batch number <input type="number" name="batch" min="1" value="<?= $batchId ? escape($batchId) : '' ?>"></label>
-                    <button class="secondary compact">Filter codes</button>
-                    <?php if ($batchId): ?><a href="owner.php#boxes">Clear filter</a><?php endif; ?>
-                </form>
-                <p class="muted">Recent batches</p>
-                <div class="pagenav">
-                    <?php foreach ($batches as $batch): ?>
-                        <a href="?batch=<?= escape($batch['id']) ?>#boxes">#<?= escape($batch['id']) ?> · <?= escape($batch['name']) ?> (<?= escape($batch['quantity']) ?>)</a>
-                    <?php endforeach; ?>
-                </div>
-            <?php endif; ?>
-            <?php if ($batchId && $codes === []): ?><p class="muted">No codes found for that batch.</p><?php endif; ?>
-            <?php if ($codes !== []): ?>
-                <div class="table-wrap">
-                    <table aria-label="Box code statuses">
-                        <thead><tr><th scope="col">Code suffix</th><th scope="col">Product</th><th scope="col">Batch</th><th scope="col">Status</th><th scope="col">Action</th></tr></thead>
-                        <tbody>
-                            <?php foreach ($codes as $code): ?>
-                                <tr>
-                                    <td>…<?= escape($code['suffix']) ?></td>
-                                    <td><?= escape($code['name']) ?></td>
-                                    <td>#<?= escape($code['batch_id']) ?></td>
-                                    <td><?= $code['revoked_at'] !== null ? 'Voided' : ($code['claimed_at'] !== null ? 'Claimed' : 'Unused') ?></td>
-                                    <td>
-                                        <?php if ($code['claimed_at'] === null && $code['revoked_at'] === null): ?>
-                                            <form method="post">
-                                                <?php csrfField(); ?>
-                                                <input type="hidden" name="code_id" value="<?= escape($code['id']) ?>">
-                                                <button class="secondary compact" name="action" value="revoke" aria-label="Void code ending <?= escape($code['suffix']) ?>">Void</button>
-                                            </form>
-                                        <?php endif; ?>
-                                    </td>
-                                </tr>
+                <div class="grid-two" id="rewards">
+                    <section class="panel">
+                        <h2>Add a reward</h2>
+                        <form class="stack" method="post">
+                            <?php csrfField(); ?>
+                            <label>Reward name <input name="name" maxlength="100" required></label>
+                            <label>Point cost <input type="number" name="cost" min="1" max="10000" required></label>
+                            <label>Starting stock <input type="number" name="stock" min="0" max="10000" required></label>
+                            <button name="action" value="reward">Add reward</button>
+                        </form>
+                    </section>
+                    <section class="panel">
+                        <h2>Reward catalog</h2>
+                        <?php if ($rewards === []): ?><p class="muted">Add a reward so customers can spend points.</p><?php endif; ?>
+                        <ul class="entries">
+                            <?php foreach ($rewards as $reward): ?>
+                                <li>
+                                    <div class="row"><strong><?= escape($reward['name']) ?></strong><span><?= escape($reward['stock']) ?> in stock</span></div>
+                                    <form class="reward-edit" method="post">
+                                        <?php csrfField(); ?>
+                                        <input type="hidden" name="reward" value="<?= escape($reward['id']) ?>">
+                                        <label>Point cost <input type="number" name="cost" min="1" max="10000" value="<?= escape($reward['cost']) ?>" required></label>
+                                        <label>Units to add <input type="number" name="restock" min="0" max="10000" value="0" required></label>
+                                        <label>Visibility <select name="active">
+                                            <option value="1" <?= $reward['active'] ? 'selected' : '' ?>>Visible</option>
+                                            <option value="0" <?= !$reward['active'] ? 'selected' : '' ?>>Hidden</option>
+                                        </select></label>
+                                        <button class="compact" name="action" value="update_reward">Save reward</button>
+                                    </form>
+                                </li>
                             <?php endforeach; ?>
-                        </tbody>
-                    </table>
+                        </ul>
+                    </section>
                 </div>
-            <?php endif; ?>
-        </section>
+
+                <section class="panel" id="redemptions">
+                    <h2>Redemptions</h2>
+                    <?php if ($claims === []): ?><p class="muted">Redeemed rewards will appear here.</p><?php endif; ?>
+                    <ul class="entries">
+                        <?php foreach ($claims as $claim): ?>
+                            <li class="row">
+                                <div>
+                                    <strong>#<?= escape($claim['id']) ?> · <?= escape($claim['reward']) ?></strong>
+                                    <div class="muted"><?= escape($claim['name']) ?> · <?= escape($claim['email']) ?> · <?= escape($claim['cost']) ?> points</div>
+                                    <div class="muted"><?= escape($claim['created_at']) ?>
+                                        <span class="status <?= $claim['fulfilled_at'] === null ? 'status-pending' : 'status-complete' ?>">
+                                            <?= $claim['fulfilled_at'] === null ? 'Pending' : 'Fulfilled' ?>
+                                        </span>
+                                    </div>
+                                </div>
+                                <?php if ($claim['fulfilled_at'] === null): ?>
+                                    <form method="post">
+                                        <?php csrfField(); ?>
+                                        <input type="hidden" name="redemption" value="<?= escape($claim['id']) ?>">
+                                        <button class="compact" name="action" value="fulfill">Mark fulfilled</button>
+                                    </form>
+                                <?php endif; ?>
+                            </li>
+                        <?php endforeach; ?>
+                    </ul>
+                </section>
+
+                <section class="panel" id="boxes">
+                    <h2>Box code activity</h2>
+                    <?php if ($batches === []): ?><p class="muted">Issued batches and their claim status will appear here.</p><?php endif; ?>
+                    <?php if ($batches !== []): ?>
+                        <form class="row" method="get" action="owner.php#boxes">
+                            <label>Batch number <input type="number" name="batch" min="1" value="<?= $batchId ? escape($batchId) : '' ?>"></label>
+                            <button class="secondary compact">Filter codes</button>
+                            <?php if ($batchId): ?><a href="owner.php#boxes">Clear filter</a><?php endif; ?>
+                        </form>
+                        <p class="muted">Recent batches</p>
+                        <div class="pagenav">
+                            <?php foreach ($batches as $batch): ?>
+                                <a href="?batch=<?= escape($batch['id']) ?>#boxes">#<?= escape($batch['id']) ?> · <?= escape($batch['name']) ?> (<?= escape($batch['quantity']) ?>)</a>
+                            <?php endforeach; ?>
+                        </div>
+                    <?php endif; ?>
+                    <?php if ($batchId && $codes === []): ?><p class="muted">No codes found for that batch.</p><?php endif; ?>
+                    <?php if ($codes !== []): ?>
+                        <div class="table-wrap">
+                            <table aria-label="Box code statuses">
+                                <thead><tr><th scope="col">Code suffix</th><th scope="col">Product</th><th scope="col">Batch</th><th scope="col">Status</th><th scope="col">Action</th></tr></thead>
+                                <tbody>
+                                    <?php foreach ($codes as $code): ?>
+                                        <tr>
+                                            <td class="code-text">…<?= escape($code['suffix']) ?></td>
+                                            <td><?= escape($code['name']) ?></td>
+                                            <td>#<?= escape($code['batch_id']) ?></td>
+                                            <td>
+                                                <span class="status <?= $code['revoked_at'] !== null ? 'status-void' : ($code['claimed_at'] !== null ? 'status-complete' : 'status-unused') ?>">
+                                                    <?= $code['revoked_at'] !== null ? 'Voided' : ($code['claimed_at'] !== null ? 'Claimed' : 'Unused') ?>
+                                                </span>
+                                            </td>
+                                            <td>
+                                                <?php if ($code['claimed_at'] === null && $code['revoked_at'] === null): ?>
+                                                    <form method="post">
+                                                        <?php csrfField(); ?>
+                                                        <input type="hidden" name="code_id" value="<?= escape($code['id']) ?>">
+                                                        <button class="secondary compact" name="action" value="revoke" aria-label="Void code ending <?= escape($code['suffix']) ?>">Void</button>
+                                                    </form>
+                                                <?php endif; ?>
+                                            </td>
+                                        </tr>
+                                    <?php endforeach; ?>
+                                </tbody>
+                            </table>
+                        </div>
+                    <?php endif; ?>
+                </section>
+            </div>
+        <?php endif; ?>
     </div>
-<?php endif; ?>
+</div>
 <?php pageEnd(); ?>

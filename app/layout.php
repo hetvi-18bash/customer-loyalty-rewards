@@ -11,11 +11,12 @@ function pageStart(string $title, bool $owner, bool $signedIn): void
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <title><?= escape($title) ?> | Box Rewards</title>
+        <link rel="icon" href="favicon.ico" sizes="32x32">
         <?php require __DIR__ . '/styles.php'; ?>
     </head>
-    <body>
+    <body class="<?= $signedIn ? ($owner ? 'owner-page' : 'customer-page') : 'guest-page' ?>">
         <header class="bar"><div class="frame bar-inner">
-            <a class="brand" href="<?= $owner ? 'owner.php' : './' ?>"><span class="brand-mark" aria-hidden="true">B</span> Box Rewards</a>
+            <a class="brand" href="<?= $owner ? 'owner.php' : './' ?>"><span class="brand-mark" aria-hidden="true"></span> Box Rewards</a>
             <?php if ($signedIn): ?>
                 <form method="post"><?php csrfField(); ?><button class="secondary" name="action" value="logout">Sign out</button></form>
             <?php else: ?>
@@ -38,10 +39,13 @@ function authPage(bool $owner, bool $register, ?string $error): void
     ?>
     <div class="signin">
         <section class="intro">
-            <h1><?= $owner ? 'Run your rewards program.' : 'Good things come in boxes.' ?></h1>
-            <p><?= $owner
-                ? 'Issue box codes, manage reward stock, and fulfill customer requests.'
-                : 'Find the code inside your product box. Claim points and use them to redeem rewards.' ?></p>
+            <img class="signin-art" src="assets/rewards-boxes.webp" alt="" decoding="async">
+            <div class="intro-copy">
+                <h1><?= $owner ? 'Manage your loyalty program.' : 'Turn box codes into rewards.' ?></h1>
+                <p><?= $owner
+                    ? 'Issue codes, manage stock, and fulfill customer requests from one dashboard.'
+                    : 'Find the code inside your product box, claim points, and redeem a reward.' ?></p>
+            </div>
         </section>
         <section class="panel auth-panel">
             <h2><?= escape($title) ?></h2>
