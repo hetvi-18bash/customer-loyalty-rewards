@@ -88,9 +88,9 @@ function pointsBalance(PDO $db, int $accountId): int
     return (int) $lookup->fetchColumn();
 }
 
-function redeemReward(PDO $db, int $accountId, int $rewardId): void
+function redeemReward(PDO $db, int $accountId, int $rewardId, int $expectedCost): void
 {
-    transaction($db, function () use ($db, $accountId, $rewardId) {
+    transaction($db, function () use ($db, $accountId, $rewardId, $expectedCost) {
         lockCustomer($db, $accountId);
         $lookup = $db->prepare('SELECT id, cost, stock, active FROM rewards WHERE id = ? FOR UPDATE');
         $lookup->execute([$rewardId]);
@@ -99,6 +99,9 @@ function redeemReward(PDO $db, int $accountId, int $rewardId): void
             throw new FormError('This reward is unavailable.');
         }
         $cost = (int) $reward['cost'];
+        if ($cost !== $expectedCost) {
+            throw new FormError('The point cost changed. Review the new price before redeeming.');
+        }
         if (pointsBalance($db, $accountId) < $cost) {
             throw new FormError('You do not have enough points for this reward.');
         }

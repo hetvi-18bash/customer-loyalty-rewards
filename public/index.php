@@ -35,7 +35,12 @@ try {
             finishAction('./', "$points points added to your wallet.");
         }
         if ($action === 'redeem') {
-            redeemReward($db, (int) $account['id'], numberField('reward', 'Reward', 1, 4294967295));
+            redeemReward(
+                $db,
+                (int) $account['id'],
+                numberField('reward', 'Reward', 1, 4294967295),
+                numberField('expected_cost', 'Shown point cost', 1, 10000)
+            );
             finishAction('./', 'Reward reserved. The factory will mark it fulfilled after collection.');
         }
         throw new FormError('Select a valid customer action.');
@@ -107,6 +112,7 @@ pageStart('Customer rewards', false, true);
                         <form method="post">
                             <?php csrfField(); ?>
                             <input type="hidden" name="reward" value="<?= escape($reward['id']) ?>">
+                            <input type="hidden" name="expected_cost" value="<?= escape($reward['cost']) ?>">
                             <button class="compact" name="action" value="redeem" aria-label="Redeem <?= escape($reward['name']) ?>"
                                 <?= $reward['stock'] < 1 || $balance < $reward['cost'] ? 'disabled' : '' ?>>Redeem</button>
                         </form>

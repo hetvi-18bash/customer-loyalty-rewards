@@ -72,15 +72,18 @@ try {
     $claims = $db->query(
         'SELECT r.id, r.cost, r.created_at, r.fulfilled_at, w.name AS reward, a.name, a.email
          FROM redemptions r JOIN rewards w ON w.id = r.reward_id JOIN accounts a ON a.id = r.account_id
-         ORDER BY r.fulfilled_at IS NOT NULL, r.id DESC LIMIT 30'
+         ORDER BY r.fulfilled_at IS NOT NULL, CASE WHEN r.fulfilled_at IS NULL THEN r.id END, r.id DESC LIMIT 30'
     )->fetchAll();
     $available = true;
 } catch (Throwable $error) {
     logFailure($error);
     $errorMessage = 'The dashboard could not load. Check the local database setup.';
 }
-$issued = $_SESSION['issued_batch'] ?? null;
-unset($_SESSION['issued_batch']);
+$issued = null;
+if ($available) {
+    $issued = $_SESSION['issued_batch'] ?? null;
+    unset($_SESSION['issued_batch']);
+}
 
 pageStart('Factory dashboard', true, true);
 ?>
