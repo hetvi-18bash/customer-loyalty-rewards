@@ -1,0 +1,102 @@
+<?php
+
+declare(strict_types=1);
+
+if (PHP_SAPI !== 'cli') {
+    http_response_code(404);
+    exit;
+}
+
+require __DIR__ . '/../app/bootstrap.php';
+require __DIR__ . '/../app/rewards.php';
+
+function check(bool $condition, string $label): void
+{
+    if (!$condition) {
+        throw new RuntimeException("Failed: $label");
+    }
+    echo "PASS $label\n";
+}
+
+function expectRejection(callable $operation, string $fragment, string $label): void
+{
+    try {
+        $operation();
+    } catch (FormError $error) {
+        check(str_contains($error->getMessage(), $fragment), $label);
+        return;
+    }
+    check(false, $label);
+}
+
+$db = db();
+$database = $db->query('SELECT DATABASE()')->fetchColumn();
+if (!preg_match('/\Acustomer_loyalty_rewards_test(?:_[a-f0-9]{8})?\z/', $database)) {
+    throw new RuntimeException('Use a dedicated customer_loyalty_rewards_test database.');
+}
+$tables = ['point_ledger', 'redemptions', 'rewards', 'box_codes', 'code_batches', 'products', 'accounts'];
+foreach ($tables as $table) {
+    if ((int) $db->query("SELECT COUNT(*) FROM $table")->fetchColumn() !== 0) {
+        throw new RuntimeException('The test database must start empty.');
+    }
+}
+
+try {
+    $password = bin2hex(random_bytes(10));
+    $first = createAccount($db, 'First customer', 'first@example.test', $password);
+    $second = createAccount($db, 'Second customer', 'second@example.test', $password);
+    $account = $db->query("SELECT role, password_hash FROM accounts WHERE email = 'first@example.test'")->fetch();
+    check($account['role'] === 'customer' && password_verify($password, $account['password_hash'])
+        && $password !== $account['password_hash'], 'Registration stores a password hash and creates a customer');
+
+    $db->exec("INSERT INTO products (name, points) VALUES ('Demo product', 100)");
+    $product = (int) $db->lastInsertId();
+    $batch = issueBatch($db, $product, 4);
+    [$code, $voided, $other, $backup] = $batch['codes'];
+    check(count(array_unique($batch['codes'])) === 4 && preg_match('/\A[A-F0-9]{5}(?:-[A-F0-9]{5}){3}\z/', $code) === 1,
+        'Issuance creates unique printable codes');
+    $hash = $db->query('SELECT code_hash FROM box_codes ORDER BY id LIMIT 1')->fetchColumn();
+    check($hash === hash('sha256', str_replace('-', '', $code)), 'Database stores only the hash and suffix');
+    check(claimBox($db, $first, strtolower($code)) === 100 && pointsBalance($db, $first) === 100,
+        'Valid code credits the points wallet');
+    expectRejection(fn () => claimBox($db, $second, $code), 'already been used', 'A second customer cannot reuse the code');
+    check(pointsBalance($db, $second) === 0, 'Rejected reuse creates no points');
+
+    $void = $db->prepare('UPDATE box_codes SET revoked_at = NOW() WHERE code_hash = ?');
+    $void->execute([hash('sha256', str_replace('-', '', $voided))]);
+    expectRejection(fn () => claimBox($db, $first, $voided), 'invalid', 'A voided code cannot be claimed');
+
+    for ($i = 1; $i < CLAIM_LIMIT; $i++) {
+        try {
+            claimBox($db, $second, 'not-a-code');
+        } catch (FormError) {
+            // Invalid claims must still use an attempt.
+        }
+    }
+    expectRejection(fn () => claimBox($db, $second, $other), 'Claim limit', 'Failed claims count toward the persistent claim limit');
+    $reset = $db->prepare('UPDATE accounts SET claim_window = NOW() - INTERVAL 16 MINUTE WHERE id = ?');
+    $reset->execute([$second]);
+    check(claimBox($db, $second, $other) === 100, 'The claim limit resets after its window');
+
+    $db->exec("INSERT INTO rewards (name, cost, stock) VALUES ('Demo reward', 70, 1)");
+    $reward = (int) $db->lastInsertId();
+    expectRejection(fn () => redeemReward($db, $first, $reward, 60), 'cost changed', 'A stale screen cannot approve a higher price');
+    check((int) $db->query('SELECT stock FROM rewards')->fetchColumn() === 1
+        && pointsBalance($db, $first) === 100, 'A failed redemption changes neither stock nor points');
+    redeemReward($db, $first, $reward, 70);
+    check((int) $db->query('SELECT stock FROM rewards')->fetchColumn() === 0
+        && pointsBalance($db, $first) === 30
+        && (int) $db->query('SELECT COUNT(*) FROM redemptions WHERE fulfilled_at IS NULL')->fetchColumn() === 1,
+        'Redemption deducts points, reserves stock, and creates one pending request');
+    expectRejection(fn () => redeemReward($db, $second, $reward, 70), 'unavailable', 'The last item cannot be redeemed twice');
+
+    $db->exec('UPDATE rewards SET stock = 1');
+    expectRejection(fn () => redeemReward($db, $first, $reward, 70), 'enough points', 'The wallet cannot go negative');
+    $db->exec('UPDATE rewards SET active = FALSE');
+    expectRejection(fn () => redeemReward($db, $second, $reward, 70), 'unavailable', 'Hidden rewards cannot be redeemed');
+    check(claimBox($db, $first, $backup) === 100, 'An unused code is still claimable after unrelated failures');
+} finally {
+    foreach ($tables as $table) {
+        $db->exec("DELETE FROM $table");
+    }
+}
