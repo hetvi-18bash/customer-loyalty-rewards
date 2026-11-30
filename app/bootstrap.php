@@ -1,0 +1,76 @@
+<?php
+
+declare(strict_types=1);
+
+final class FormError extends RuntimeException
+{
+}
+
+function db(): PDO
+{
+    $path = getenv('LOYALTY_CONFIG') ?: dirname(__DIR__) . '/.env';
+    $config = is_readable($path) ? parse_ini_file($path, false, INI_SCANNER_RAW) : false;
+    if ($config === false || empty($config['DB_NAME']) || empty($config['DB_USER'])) {
+        throw new RuntimeException('Complete the database settings in .env.');
+    }
+    $host = $config['DB_HOST'] ?? '127.0.0.1';
+    $port = $config['DB_PORT'] ?? '3306';
+    return new PDO(
+        "mysql:host=$host;port=$port;dbname={$config['DB_NAME']};charset=utf8mb4",
+        $config['DB_USER'],
+        $config['DB_PASSWORD'] ?? '',
+        [PDO::ATTR_EMULATE_PREPARES => false, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC]
+    );
+}
+
+function transaction(PDO $db, callable $operation): mixed
+{
+    $db->beginTransaction();
+    try {
+        $result = $operation();
+        $db->commit();
+        return $result;
+    } catch (Throwable $error) {
+        if ($db->inTransaction()) {
+            $db->rollBack();
+        }
+        throw $error;
+    }
+}
+
+function textField(string $value, string $label, int $limit): string
+{
+    $value = trim($value);
+    if (preg_match('/\A[^\p{C}]{1,' . $limit . '}\z/u', $value) !== 1) {
+        throw new FormError("$label must be 1 to $limit characters.");
+    }
+    return $value;
+}
+
+function emailAddress(string $email): string
+{
+    $email = strtolower(trim($email));
+    if (strlen($email) > 254 || filter_var($email, FILTER_VALIDATE_EMAIL) === false) {
+        throw new FormError('Enter a valid email address.');
+    }
+    return $email;
+}
+
+function createAccount(PDO $db, string $name, string $email, string $password, string $role = 'customer'): int
+{
+    $name = textField($name, 'Name', 80);
+    $email = emailAddress($email);
+    if (strlen($password) < 10 || strlen($password) > 72 || str_contains($password, "\0")) {
+        throw new FormError('Choose a password of 10 to 72 bytes.');
+    }
+    $insert = $db->prepare('INSERT INTO accounts (name, email, password_hash, role) VALUES (?, ?, ?, ?)');
+    try {
+        $insert->execute([$name, $email, password_hash($password, PASSWORD_DEFAULT), $role]);
+    } catch (PDOException $error) {
+        if ((int) ($error->errorInfo[1] ?? 0) === 1062) {
+            throw new FormError('An account already uses that email address.');
+        }
+        throw $error;
+    }
+    return (int) $db->lastInsertId();
+}
