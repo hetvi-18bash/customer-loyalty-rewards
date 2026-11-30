@@ -2,6 +2,7 @@ CREATE TABLE IF NOT EXISTS accounts (
     id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     name VARCHAR(80) NOT NULL,
     email VARCHAR(254) CHARACTER SET ascii COLLATE ascii_general_ci NOT NULL UNIQUE,
+    owner_username VARCHAR(40) CHARACTER SET ascii COLLATE ascii_general_ci NULL UNIQUE,
     password_hash VARCHAR(255) NOT NULL,
     role ENUM('customer','owner') NOT NULL DEFAULT 'customer',
     claim_window DATETIME NULL,

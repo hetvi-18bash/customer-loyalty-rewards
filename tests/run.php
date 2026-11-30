@@ -48,6 +48,14 @@ try {
     $account = $db->query("SELECT role, password_hash FROM accounts WHERE email = 'first@example.test'")->fetch();
     check($account['role'] === 'customer' && password_verify($password, $account['password_hash'])
         && $password !== $account['password_hash'], 'Registration stores a password hash and creates a customer');
+    $ownerId = createAccount($db, 'Test owner', 'owner@example.test', $password, 'owner', 'TestOwner');
+    $owner = $db->query("SELECT id, role FROM accounts WHERE owner_username = 'testowner'")->fetch();
+    check($owner['id'] === $ownerId && $owner['role'] === 'owner', 'Factory owner can be identified by a case-insensitive username');
+    expectRejection(
+        fn () => createAccount($db, 'Other owner', 'other-owner@example.test', $password, 'owner', 'TESTOWNER'),
+        'username',
+        'Owner usernames are unique regardless of capitalization'
+    );
 
     $db->exec("INSERT INTO products (name, points) VALUES ('Demo product', 100)");
     $product = (int) $db->lastInsertId();

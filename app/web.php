@@ -68,32 +68,55 @@ function currentAccount(PDO $db): ?array
     if (!isset($_SESSION['account_id'])) {
         return null;
     }
-    $lookup = $db->prepare('SELECT id, name, role FROM accounts WHERE id = ?');
+    $lookup = $db->prepare('SELECT id, name, role, password_hash FROM accounts WHERE id = ?');
     $lookup->execute([$_SESSION['account_id']]);
     $account = $lookup->fetch();
-    return $account === false ? null : $account;
+    if ($account === false) {
+        return null;
+    }
+    if ($account['role'] === 'owner'
+        && !hash_equals(hash('sha256', $account['password_hash']), $_SESSION['owner_auth'] ?? '')) {
+        unset($_SESSION['account_id'], $_SESSION['owner_auth']);
+        return null;
+    }
+    unset($account['password_hash']);
+    return $account;
 }
 
 function authenticate(PDO $db, string $requiredRole): void
 {
+    $ownerAuth = null;
     if ($requiredRole === 'customer' && post('action') === 'register') {
         $accountId = createAccount($db, post('name'), post('email'), post('password'));
     } elseif (post('action') === 'login') {
-        $email = emailAddress(post('email'));
-        $lookup = $db->prepare('SELECT id, password_hash FROM accounts WHERE email = ? AND role = ?');
-        $lookup->execute([$email, $requiredRole]);
+        if ($requiredRole === 'owner') {
+            $identifier = ownerUsername(post('username'));
+            $lookup = $db->prepare("SELECT id, password_hash FROM accounts WHERE owner_username = ? AND role = 'owner'");
+        } else {
+            $identifier = emailAddress(post('email'));
+            $lookup = $db->prepare("SELECT id, password_hash FROM accounts WHERE email = ? AND role = 'customer'");
+        }
+        $lookup->execute([$identifier]);
         $account = $lookup->fetch();
         $password = post('password');
         if (strlen($password) > 72 || str_contains($password, "\0")
             || $account === false || !password_verify($password, $account['password_hash'])) {
-            throw new FormError('The email or password did not match.');
+            throw new FormError($requiredRole === 'owner'
+                ? 'The username or password did not match.'
+                : 'The email or password did not match.');
         }
         $accountId = (int) $account['id'];
+        if ($requiredRole === 'owner') {
+            $ownerAuth = hash('sha256', $account['password_hash']);
+        }
     } else {
         throw new FormError('Select a valid action.');
     }
     session_regenerate_id(true);
     $_SESSION = ['account_id' => $accountId];
+    if ($ownerAuth !== null) {
+        $_SESSION['owner_auth'] = $ownerAuth;
+    }
 }
 
 function logout(string $route): never

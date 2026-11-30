@@ -10,6 +10,7 @@
 | 6 | Tested the whole workflow in Edge with the owner and two customer sessions. | Checked the public and owner routes, then sent overlapping requests to two PHP processes. A shared box code added points once and the last reward was reserved once. The owner marked it fulfilled and the customer saw the new status. |
 | 7 | Asked the assistant to replace the overall theme with a modern design. | Redesigned sign-in, the customer wallet, and the factory dashboard. Generated and optimized a packaging photograph for the sign-in panel. |
 | 8 | Reran the complete flow in Edge after the redesign. | The browser exposed a missing-icon request that PHP routed into the application. On the owner dashboard, that request could consume a one-time confirmation. Added a static icon and return a 404 for unknown paths before starting a session. |
+| 9 | Asked to update the factory owner's sign-in credentials. | Added unique owner usernames and migrated the existing owner account. The app stores password hashes and invalidates an existing owner session when its password changes. |
 
 ## Sign-in artwork
 

@@ -13,10 +13,10 @@ Box Rewards lets customers claim points from codes printed inside product boxes 
 1. Install [XAMPP for Windows](https://www.apachefriends.org/download.html) if you need PHP, MariaDB, and phpMyAdmin. Start **Apache** and **MySQL** in the control panel. Keep the repository outside the Apache web root.
 2. Open [phpMyAdmin](http://localhost/phpmyadmin/), create `customer_loyalty_rewards`, select it, and import `database/schema.sql`. Create a password-protected database user with **SELECT**, **INSERT**, and **UPDATE** on this database.
 3. Copy `.env.example` to `.env` in the project folder. Fill in the database credentials, host, and port. To keep the settings elsewhere, set `LOYALTY_CONFIG` to the absolute path of the configuration file.
-4. From PowerShell in the project folder, create the owner. Replace the example email with the one you’ll use for the demonstration. Save the generated password privately.
+4. From PowerShell in the project folder, create the owner. Choose an owner username and email, then save the generated password privately. The factory portal signs in with the username, and the customer portal signs in with email.
 
    ~~~powershell
-   & 'C:\xampp\php\php.exe' database/create-owner.php owner@example.test
+   & 'C:\xampp\php\php.exe' database/create-owner.php factory-owner owner@example.test
    ~~~
 
 5. In the project folder, start the PHP server. Leave the terminal open throughout the demonstration.
@@ -26,6 +26,8 @@ Box Rewards lets customers claim points from codes printed inside product boxes 
    ~~~
 
 6. Open the [customer portal](http://localhost:8010/) and [factory dashboard](http://localhost:8010/owner.php) in separate browser profiles or a normal window and an InPrivate window. Both views share the same database.
+
+For an existing installation created before owner usernames were added, import `database/add-owner-username.sql` once in phpMyAdmin. The migration assigns `owner-<id>` to each existing owner. Their passwords carry over and they sign in again using the assigned username. Fresh installations only need `database/schema.sql`.
 
 ## Live demo
 
@@ -46,6 +48,6 @@ Verification used PHP 8.4.28 and MariaDB 11.4.10.
 
 | Check | Result |
 | --- | --- |
-| PHP integration suite | 16 passed. Covered password hashing, code hashing, claim limits, stale reward prices, stock, and wallet balances. |
+| PHP integration suite | 18 passed. Covered owner usernames, password hashing, code hashing, claim limits, stale reward prices, stock, and wallet balances. |
 | Edge customer and owner workflows | Passed account creation, batch issuance, one-time visibility of plaintext codes, code voiding, role checks, and fulfillment. Verified the customer view at 390 pixels wide. |
 | Concurrent requests | Two PHP processes accepted simultaneous requests. One claim succeeded for a shared code, and one redemption succeeded for the last item. |

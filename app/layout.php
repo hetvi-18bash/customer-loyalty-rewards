@@ -55,7 +55,11 @@ function authPage(bool $owner, bool $register, ?string $error): void
                 <?php if ($register): ?>
                     <label>Name <input name="name" autocomplete="name" value="<?= escape(post('name')) ?>" required></label>
                 <?php endif; ?>
-                <label>Email <input type="email" name="email" autocomplete="username" value="<?= escape(post('email')) ?>" required></label>
+                <?php if ($owner): ?>
+                    <label>Username <input name="username" autocomplete="username" spellcheck="false" maxlength="40" value="<?= escape(post('username')) ?>" required></label>
+                <?php else: ?>
+                    <label>Email <input type="email" name="email" autocomplete="username" value="<?= escape(post('email')) ?>" required></label>
+                <?php endif; ?>
                 <label>Password <input type="password" name="password" autocomplete="<?= $register ? 'new-password' : 'current-password' ?>" <?= $register ? 'minlength="10"' : '' ?> required></label>
                 <button name="action" value="<?= $register ? 'register' : 'login' ?>"><?= $register ? 'Create account' : 'Sign in' ?></button>
             </form>

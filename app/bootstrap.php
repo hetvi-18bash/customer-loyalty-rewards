@@ -56,19 +56,36 @@ function emailAddress(string $email): string
     return $email;
 }
 
-function createAccount(PDO $db, string $name, string $email, string $password, string $role = 'customer'): int
+function ownerUsername(string $username): string
+{
+    $username = trim($username);
+    if (preg_match('/\A[A-Za-z][A-Za-z0-9_-]{2,39}\z/', $username) !== 1) {
+        throw new FormError('Enter a username of 3 to 40 letters, numbers, hyphens or underscores, starting with a letter.');
+    }
+    return $username;
+}
+
+function createAccount(
+    PDO $db,
+    string $name,
+    string $email,
+    string $password,
+    string $role = 'customer',
+    ?string $username = null
+): int
 {
     $name = textField($name, 'Name', 80);
     $email = emailAddress($email);
+    $username = $role === 'owner' ? ownerUsername($username ?? '') : null;
     if (strlen($password) < 10 || strlen($password) > 72 || str_contains($password, "\0")) {
         throw new FormError('Choose a password of 10 to 72 bytes.');
     }
-    $insert = $db->prepare('INSERT INTO accounts (name, email, password_hash, role) VALUES (?, ?, ?, ?)');
+    $insert = $db->prepare('INSERT INTO accounts (name, email, owner_username, password_hash, role) VALUES (?, ?, ?, ?, ?)');
     try {
-        $insert->execute([$name, $email, password_hash($password, PASSWORD_DEFAULT), $role]);
+        $insert->execute([$name, $email, $username, password_hash($password, PASSWORD_DEFAULT), $role]);
     } catch (PDOException $error) {
         if ((int) ($error->errorInfo[1] ?? 0) === 1062) {
-            throw new FormError('An account already uses that email address.');
+            throw new FormError($role === 'owner' ? 'An account already uses that email or username.' : 'An account already uses that email address.');
         }
         throw $error;
     }

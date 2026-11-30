@@ -16,7 +16,7 @@ flowchart LR
 
 | Table | Responsibility |
 | --- | --- |
-| `accounts` | Customer and owner identities, password hashes, roles, and the current claim-attempt window |
+| `accounts` | Customer email sign-in, unique owner usernames, password hashes, roles, and the current claim-attempt window |
 | `products` | Factory product names and points per box |
 | `code_batches` | Product, quantity, and issuance date |
 | `box_codes` | Unique hash, short display suffix, points at issue, and claim or void status |
