@@ -157,6 +157,13 @@
     :target { scroll-margin-top: 1.2rem; }
     .pagenav { display: flex; flex-wrap: wrap; gap: .45rem 1rem; margin: .7rem 0; }
     .table-wrap { overflow-x: auto; }
+    .table-wrap .code-text { overflow-wrap: anywhere; }
+    .code-unavailable { display: block; }
+    .code-pages { margin-top: .85rem; }
+    .restore-boxes { margin-block: .9rem; padding: .72rem .85rem; border: 1px solid var(--border); border-radius: .65rem; }
+    .restore-boxes summary { cursor: pointer; font-weight: 650; }
+    .restore-boxes form { margin-top: .6rem; }
+    .restore-boxes p { margin: 0; }
     table { width: 100%; border-collapse: collapse; text-align: left; font-size: .91rem; }
     th, td { padding: .6rem .58rem; border-bottom: 1px solid var(--border); }
     th { background: #f6f8fe; color: #42506c; white-space: nowrap; }

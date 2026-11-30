@@ -63,12 +63,33 @@ try {
     [$code, $voided, $other, $backup] = $batch['codes'];
     check(count(array_unique($batch['codes'])) === 4 && preg_match('/\A[A-F0-9]{5}(?:-[A-F0-9]{5}){3}\z/', $code) === 1,
         'Issuance creates unique printable codes');
-    $hash = $db->query('SELECT code_hash FROM box_codes ORDER BY id LIMIT 1')->fetchColumn();
-    check($hash === hash('sha256', str_replace('-', '', $code)), 'Database stores only the hash and suffix');
+    $record = $db->query('SELECT code_hash, encrypted_code FROM box_codes ORDER BY id LIMIT 1')->fetch();
+    $key = boxCodeKey();
+    check($record['code_hash'] === hash('sha256', normalizeBoxCode($code))
+        && strlen($record['encrypted_code']) === 80 && !str_contains($record['encrypted_code'], normalizeBoxCode($code)),
+        'Database stores a hash and encrypted copy of the full code');
+    check(fullBoxCode($record['encrypted_code'], $record['code_hash'], $key) === $code,
+        'The owner can retrieve the complete formatted code');
+    check(fullBoxCode($record['encrypted_code'], hash('sha256', normalizeBoxCode($other)), $key) === null,
+        'An encrypted code cannot be displayed against the wrong box');
     check(claimBox($db, $first, strtolower($code)) === 100 && pointsBalance($db, $first) === 100,
         'Valid code credits the points wallet');
     expectRejection(fn () => claimBox($db, $second, $code), 'already been used', 'A second customer cannot reuse the code');
     check(pointsBalance($db, $second) === 0, 'Rejected reuse creates no points');
+
+    $legacy = $db->prepare('UPDATE box_codes SET encrypted_code = NULL WHERE code_hash = ?');
+    $legacy->execute([$record['code_hash']]);
+    expectRejection(
+        fn () => restoreBoxCodes($db, $code . "\n" . str_repeat('0', 20)),
+        'No codes were restored',
+        'Restoration rejects a batch containing an unrecognized code'
+    );
+    check($db->query('SELECT encrypted_code FROM box_codes ORDER BY id LIMIT 1')->fetchColumn() === null,
+        'A failed restoration leaves the code unchanged');
+    check(restoreBoxCodes($db, $code) === 1 && restoreBoxCodes($db, $code) === 0,
+        'An original can restore a legacy code once');
+    check((int) $db->query('SELECT claimed_by FROM box_codes ORDER BY id LIMIT 1')->fetchColumn() === $first,
+        'Restoration preserves who claimed the code');
 
     $void = $db->prepare('UPDATE box_codes SET revoked_at = NOW() WHERE code_hash = ?');
     $void->execute([hash('sha256', str_replace('-', '', $voided))]);

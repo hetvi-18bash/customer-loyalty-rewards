@@ -28,6 +28,7 @@ CREATE TABLE IF NOT EXISTS box_codes (
     batch_id INT UNSIGNED NOT NULL,
     code_hash CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL UNIQUE,
     suffix CHAR(4) CHARACTER SET ascii NOT NULL,
+    encrypted_code CHAR(80) CHARACTER SET ascii COLLATE ascii_bin NULL,
     points SMALLINT UNSIGNED NOT NULL,
     claimed_by INT UNSIGNED NULL,
     claimed_at DATETIME NULL,

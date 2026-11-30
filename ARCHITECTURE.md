@@ -19,11 +19,13 @@ flowchart LR
 | `accounts` | Customer email sign-in, unique owner usernames, password hashes, roles, and the current claim-attempt window |
 | `products` | Factory product names and points per box |
 | `code_batches` | Product, quantity, and issuance date |
-| `box_codes` | Unique hash, short display suffix, points at issue, and claim or void status |
+| `box_codes` | Unique claim hash, short suffix, encrypted full code, points at issue, and claim or void status |
 | `rewards` | Reward names, current point prices, stock, and visibility |
 | `redemptions` | Customer, reserved reward, point price paid, and fulfillment state |
 | `point_ledger` | One positive entry per claimed code and one negative entry per redemption |
 
 During a claim, the transaction locks the customer account first and records an attempt. It then locks the matching unused code. Claiming the code and creating the positive ledger entry commit together. A rejected claim still consumes one attempt. The code hash and the unique ledger reference prevent duplicate credit.
+
+PHP Sodium encrypts each full code with a fresh nonce and a private configuration key. The owner dashboard checks the account role before decrypting a page of codes. Restoring an earlier code checks its original hash and updates only its encrypted copy.
 
 During redemption, the transaction locks the customer and the reward. It checks the displayed price, wallet balance and stock before reserving one unit, creating the pending request, and recording the debit. The owner can then fulfill the pending request. All redemption writes commit together.

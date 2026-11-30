@@ -11,6 +11,7 @@
 | 7 | Asked the assistant to replace the overall theme with a modern design. | Redesigned sign-in, the customer wallet, and the factory dashboard. Generated and optimized a packaging photograph for the sign-in panel. |
 | 8 | Reran the complete flow in Edge after the redesign. | The browser exposed a missing-icon request that PHP routed into the application. On the owner dashboard, that request could consume a one-time confirmation. Added a static icon and return a 404 for unknown paths before starting a session. |
 | 9 | Asked to update the factory owner's sign-in credentials. | Added unique owner usernames and migrated the existing owner account. The app stores password hashes and invalidates an existing owner session when its password changes. |
+| 10 | Asked to show complete codes in Box code activity. | Added authenticated encryption for recoverable owner display while retaining hash-based claims. Existing hash-only rows can be restored from saved originals without changing their statuses. |
 
 ## Sign-in artwork
 

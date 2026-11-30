@@ -4,12 +4,50 @@ declare(strict_types=1);
 
 const CLAIM_LIMIT = 8;
 
+function boxCodeKey(): string
+{
+    $key = loyaltyConfig()['BOX_CODE_KEY'] ?? '';
+    if (!extension_loaded('sodium') || preg_match('/\A[0-9a-fA-F]{64}\z/', $key) !== 1) {
+        throw new FormError('Enable Sodium in PHP and set BOX_CODE_KEY to a 64-character hexadecimal key.');
+    }
+    return hex2bin($key);
+}
+
+function encryptBoxCode(string $code, #[\SensitiveParameter] string $key): string
+{
+    $nonce = random_bytes(SODIUM_CRYPTO_SECRETBOX_NONCEBYTES);
+    return base64_encode($nonce . sodium_crypto_secretbox($code, $nonce, $key));
+}
+
+function fullBoxCode(string $encrypted, string $hash, #[\SensitiveParameter] string $key): ?string
+{
+    $data = base64_decode($encrypted, true);
+    if ($data === false || strlen($data) !== SODIUM_CRYPTO_SECRETBOX_NONCEBYTES + SODIUM_CRYPTO_SECRETBOX_MACBYTES + 20) {
+        return null;
+    }
+    $code = sodium_crypto_secretbox_open(
+        substr($data, SODIUM_CRYPTO_SECRETBOX_NONCEBYTES),
+        substr($data, 0, SODIUM_CRYPTO_SECRETBOX_NONCEBYTES),
+        $key
+    );
+    if ($code === false || !hash_equals($hash, hash('sha256', $code))) {
+        return null;
+    }
+    return implode('-', str_split($code, 5));
+}
+
+function normalizeBoxCode(string $input): string
+{
+    return strlen($input) <= 50 ? strtoupper(preg_replace('/[\s-]+/', '', $input)) : '';
+}
+
 function issueBatch(PDO $db, int $productId, int $quantity): array
 {
     if ($quantity < 1 || $quantity > 25) {
         throw new FormError('Choose between 1 and 25 codes.');
     }
-    return transaction($db, function () use ($db, $productId, $quantity) {
+    $key = boxCodeKey();
+    return transaction($db, function () use ($db, $productId, $quantity, $key) {
         $lookup = $db->prepare('SELECT points FROM products WHERE id = ?');
         $lookup->execute([$productId]);
         $points = $lookup->fetchColumn();
@@ -19,14 +57,49 @@ function issueBatch(PDO $db, int $productId, int $quantity): array
         $batch = $db->prepare('INSERT INTO code_batches (product_id, quantity) VALUES (?, ?)');
         $batch->execute([$productId, $quantity]);
         $batchId = (int) $db->lastInsertId();
-        $insert = $db->prepare('INSERT INTO box_codes (batch_id, code_hash, suffix, points) VALUES (?, ?, ?, ?)');
+        $insert = $db->prepare('INSERT INTO box_codes (batch_id, code_hash, suffix, points, encrypted_code) VALUES (?, ?, ?, ?, ?)');
         $codes = [];
         for ($i = 0; $i < $quantity; $i++) {
             $code = strtoupper(bin2hex(random_bytes(10)));
-            $insert->execute([$batchId, hash('sha256', $code), substr($code, -4), $points]);
+            $insert->execute([$batchId, hash('sha256', $code), substr($code, -4), $points, encryptBoxCode($code, $key)]);
             $codes[] = implode('-', str_split($code, 5));
         }
         return ['id' => $batchId, 'codes' => $codes];
+    });
+}
+
+function restoreBoxCodes(PDO $db, string $input): int
+{
+    $lines = strlen($input) <= 4000 ? preg_split('/\R/', trim($input), -1, PREG_SPLIT_NO_EMPTY) : [];
+    if ($lines === [] || count($lines) > 50) {
+        throw new FormError('Enter 1 to 50 original box codes, one per line.');
+    }
+    $codes = [];
+    foreach ($lines as $line) {
+        $code = normalizeBoxCode($line);
+        if (preg_match('/\A[A-F0-9]{20}\z/', $code) !== 1) {
+            throw new FormError('Each line must contain one complete box code.');
+        }
+        $codes[hash('sha256', $code)] = $code;
+    }
+    ksort($codes);
+    $key = boxCodeKey();
+    return transaction($db, function () use ($db, $codes, $key) {
+        $lookup = $db->prepare('SELECT id, encrypted_code FROM box_codes WHERE code_hash = ? FOR UPDATE');
+        $save = $db->prepare('UPDATE box_codes SET encrypted_code = ? WHERE id = ?');
+        $restored = 0;
+        foreach ($codes as $hash => $code) {
+            $lookup->execute([$hash]);
+            $row = $lookup->fetch();
+            if ($row === false) {
+                throw new FormError('One or more codes did not match an issued box code. No codes were restored.');
+            }
+            if ($row['encrypted_code'] === null) {
+                $save->execute([encryptBoxCode($code, $key), $row['id']]);
+                $restored++;
+            }
+        }
+        return $restored;
     });
 }
 
@@ -46,7 +119,7 @@ function lockCustomer(PDO $db, int $accountId): array
 
 function claimBox(PDO $db, int $accountId, string $input): int
 {
-    $code = strlen($input) <= 50 ? strtoupper(preg_replace('/[\s-]+/', '', $input)) : '';
+    $code = normalizeBoxCode($input);
     $result = transaction($db, function () use ($db, $accountId, $code) {
         $attempts = (int) lockCustomer($db, $accountId)['attempts'];
         if ($attempts >= CLAIM_LIMIT) {

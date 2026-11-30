@@ -8,6 +8,7 @@ function ownerAction(PDO $db): string
         return match (post('action')) {
             'product' => addProduct($db),
             'issue' => issueFromForm($db),
+            'restore_codes' => restoreCodesFromForm($db),
             'reward' => addReward($db),
             'update_reward' => updateReward($db),
             'revoke' => revokeCode($db),
@@ -34,6 +35,12 @@ function issueFromForm(PDO $db): string
     $batch = issueBatch($db, numberField('product', 'Product', 1, 4294967295), numberField('quantity', 'Quantity', 1, 25));
     $_SESSION['issued_batch'] = $batch;
     return 'Box codes issued.';
+}
+
+function restoreCodesFromForm(PDO $db): string
+{
+    $restored = restoreBoxCodes($db, post('original_codes'));
+    return $restored === 1 ? 'Restored 1 box code.' : "Restored $restored box codes.";
 }
 
 function addReward(PDO $db): string

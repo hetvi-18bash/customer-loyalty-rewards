@@ -61,14 +61,41 @@ try {
          JOIN products p ON p.id = b.product_id ORDER BY b.id DESC LIMIT 12'
     )->fetchAll();
     $batchFilter = is_string($_GET['batch'] ?? null) ? $_GET['batch'] : '';
-    $codesQuery = $db->prepare(
-        'SELECT c.id, c.batch_id, c.suffix, c.claimed_at, c.revoked_at, p.name
-         FROM box_codes c JOIN code_batches b ON b.id = c.batch_id JOIN products p ON p.id = b.product_id
-         WHERE (? = 0 OR c.batch_id = ?) ORDER BY c.id DESC LIMIT 30'
-    );
     $batchId = filter_var($batchFilter, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 4294967295]]) ?: 0;
-    $codesQuery->execute([$batchId, $batchId]);
+    $codeCounts = $db->prepare(
+        'SELECT COUNT(*) AS total, COALESCE(SUM(encrypted_code IS NULL), 0) AS legacy
+         FROM box_codes WHERE (? = 0 OR batch_id = ?)'
+    );
+    $codeCounts->execute([$batchId, $batchId]);
+    $counts = $codeCounts->fetch();
+    $pageSize = 50;
+    $pageCount = max(1, (int) ceil((int) $counts['total'] / $pageSize));
+    $requestedPage = filter_var($_GET['page'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) ?: 1;
+    $codePage = min($requestedPage, $pageCount);
+    $pageFilter = $batchId ? ['batch' => $batchId] : [];
+    $codesQuery = $db->prepare(
+        'SELECT c.id, c.batch_id, c.suffix, c.code_hash, c.encrypted_code, c.claimed_at, c.revoked_at, p.name
+         FROM box_codes c JOIN code_batches b ON b.id = c.batch_id JOIN products p ON p.id = b.product_id
+         WHERE (? = 0 OR c.batch_id = ?) ORDER BY c.id DESC LIMIT ? OFFSET ?'
+    );
+    $codesQuery->bindValue(1, $batchId, PDO::PARAM_INT);
+    $codesQuery->bindValue(2, $batchId, PDO::PARAM_INT);
+    $codesQuery->bindValue(3, $pageSize, PDO::PARAM_INT);
+    $codesQuery->bindValue(4, ($codePage - 1) * $pageSize, PDO::PARAM_INT);
+    $codesQuery->execute();
     $codes = $codesQuery->fetchAll();
+    $codeDisplayError = null;
+    $key = null;
+    try {
+        foreach ($codes as $index => $code) {
+            if ($code['encrypted_code'] !== null) {
+                $key ??= boxCodeKey();
+                $codes[$index]['full_code'] = fullBoxCode($code['encrypted_code'], $code['code_hash'], $key);
+            }
+        }
+    } catch (FormError $error) {
+        $codeDisplayError = $error->getMessage();
+    }
     $claims = $db->query(
         'SELECT r.id, r.cost, r.created_at, r.fulfilled_at, w.name AS reward, a.name, a.email
          FROM redemptions r JOIN rewards w ON w.id = r.reward_id JOIN accounts a ON a.id = r.account_id
@@ -113,7 +140,7 @@ pageStart('Factory dashboard', true, true);
             <?php if ($issued !== null): ?>
                 <section class="panel receipt">
                     <h2>Box codes for batch #<?= escape($issued['id']) ?></h2>
-                    <label>Copy these codes before leaving. Print one inside each sealed box.
+                    <label>Print one code inside each sealed box. You can find these codes again in Box code activity.
                         <textarea rows="<?= min(12, count($issued['codes']) + 1) ?>" readonly spellcheck="false"><?= escape(implode("\n", $issued['codes'])) ?></textarea>
                     </label>
                 </section>
@@ -213,6 +240,7 @@ pageStart('Factory dashboard', true, true);
 
                 <section class="panel" id="boxes">
                     <h2>Box code activity</h2>
+                    <?php showFeedback($codeDisplayError); ?>
                     <?php if ($batches === []): ?><p class="muted">Issued batches and their claim status will appear here.</p><?php endif; ?>
                     <?php if ($batches !== []): ?>
                         <form class="row" method="get" action="owner.php#boxes">
@@ -227,15 +255,33 @@ pageStart('Factory dashboard', true, true);
                             <?php endforeach; ?>
                         </div>
                     <?php endif; ?>
+                    <?php if ((int) $counts['legacy'] > 0): ?>
+                        <details class="restore-boxes">
+                            <summary>Restore earlier codes</summary>
+                            <form class="stack" method="post">
+                                <?php csrfField(); ?>
+                                <label>Original box codes
+                                    <textarea name="original_codes" rows="4" spellcheck="false" autocomplete="off" required></textarea>
+                                </label>
+                                <p class="muted">Paste up to 50 saved originals, one per line. Their claim and void statuses carry over.</p>
+                                <button class="secondary" name="action" value="restore_codes">Restore codes</button>
+                            </form>
+                        </details>
+                    <?php endif; ?>
                     <?php if ($batchId && $codes === []): ?><p class="muted">No codes found for that batch.</p><?php endif; ?>
                     <?php if ($codes !== []): ?>
                         <div class="table-wrap">
                             <table aria-label="Box code statuses">
-                                <thead><tr><th scope="col">Code suffix</th><th scope="col">Product</th><th scope="col">Batch</th><th scope="col">Status</th><th scope="col">Action</th></tr></thead>
+                                <thead><tr><th scope="col">Box code</th><th scope="col">Product</th><th scope="col">Batch</th><th scope="col">Status</th><th scope="col">Action</th></tr></thead>
                                 <tbody>
                                     <?php foreach ($codes as $code): ?>
                                         <tr>
-                                            <td class="code-text">…<?= escape($code['suffix']) ?></td>
+                                            <td>
+                                                <span class="code-text"><?= escape($code['full_code'] ?? '…' . $code['suffix']) ?></span>
+                                                <?php if (!isset($code['full_code'])): ?>
+                                                    <small class="code-unavailable muted"><?= $code['encrypted_code'] === null ? 'Original needed' : 'Full code unavailable' ?></small>
+                                                <?php endif; ?>
+                                            </td>
                                             <td><?= escape($code['name']) ?></td>
                                             <td>#<?= escape($code['batch_id']) ?></td>
                                             <td>
@@ -257,6 +303,17 @@ pageStart('Factory dashboard', true, true);
                                 </tbody>
                             </table>
                         </div>
+                        <?php if ($pageCount > 1): ?>
+                            <nav class="row code-pages" aria-label="Box code pages">
+                                <?php if ($codePage > 1): ?>
+                                    <a class="secondary compact" href="?<?= escape(http_build_query($pageFilter + ['page' => $codePage - 1])) ?>#boxes">Newer codes</a>
+                                <?php endif; ?>
+                                <span class="muted">Page <?= $codePage ?> of <?= $pageCount ?></span>
+                                <?php if ($codePage < $pageCount): ?>
+                                    <a class="secondary compact" href="?<?= escape(http_build_query($pageFilter + ['page' => $codePage + 1])) ?>#boxes">Older codes</a>
+                                <?php endif; ?>
+                            </nav>
+                        <?php endif; ?>
                     <?php endif; ?>
                 </section>
             </div>

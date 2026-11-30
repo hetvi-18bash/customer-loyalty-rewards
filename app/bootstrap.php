@@ -6,13 +6,19 @@ final class FormError extends RuntimeException
 {
 }
 
-function db(): PDO
+function loyaltyConfig(): array
 {
     $path = getenv('LOYALTY_CONFIG') ?: dirname(__DIR__) . '/.env';
     $config = is_readable($path) ? parse_ini_file($path, false, INI_SCANNER_RAW) : false;
     if ($config === false || empty($config['DB_NAME']) || empty($config['DB_USER'])) {
         throw new RuntimeException('Complete the database settings in .env.');
     }
+    return $config;
+}
+
+function db(): PDO
+{
+    $config = loyaltyConfig();
     $host = $config['DB_HOST'] ?? '127.0.0.1';
     $port = $config['DB_PORT'] ?? '3306';
     return new PDO(
