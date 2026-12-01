@@ -9,6 +9,7 @@ if (PHP_SAPI !== 'cli') {
 
 require __DIR__ . '/../app/bootstrap.php';
 require __DIR__ . '/../app/rewards.php';
+require __DIR__ . '/../app/business.php';
 
 function check(bool $condition, string $label): void
 {
@@ -34,7 +35,7 @@ $database = $db->query('SELECT DATABASE()')->fetchColumn();
 if (!preg_match('/\Acustomer_loyalty_rewards_test(?:_[a-f0-9]{8})?\z/', $database)) {
     throw new RuntimeException('Use a dedicated customer_loyalty_rewards_test database.');
 }
-$tables = ['point_ledger', 'redemptions', 'rewards', 'box_codes', 'code_batches', 'products', 'accounts'];
+$tables = ['point_ledger', 'redemptions', 'rewards', 'box_codes', 'code_batches', 'products', 'wallet_adjustments', 'password_resets', 'reward_budgets', 'accounts'];
 foreach ($tables as $table) {
     if ((int) $db->query("SELECT COUNT(*) FROM $table")->fetchColumn() !== 0) {
         throw new RuntimeException('The test database must start empty.');
@@ -59,10 +60,11 @@ try {
 
     $db->exec("INSERT INTO products (name, points) VALUES ('Demo product', 100)");
     $product = (int) $db->lastInsertId();
-    $batch = issueBatch($db, $product, 4);
+    $batch = issueBatch($db, $product, 4, 'LOT-42');
     [$code, $voided, $other, $backup] = $batch['codes'];
     check(count(array_unique($batch['codes'])) === 4 && preg_match('/\A[A-F0-9]{5}(?:-[A-F0-9]{5}){3}\z/', $code) === 1,
         'Issuance creates unique printable codes');
+    check($db->query('SELECT lot_number FROM code_batches')->fetchColumn() === 'LOT-42', 'Batch keeps the factory lot number');
     $record = $db->query('SELECT code_hash, encrypted_code FROM box_codes ORDER BY id LIMIT 1')->fetch();
     $key = boxCodeKey();
     check($record['code_hash'] === hash('sha256', normalizeBoxCode($code))
@@ -107,7 +109,7 @@ try {
     $reset->execute([$second]);
     check(claimBox($db, $second, $other) === 100, 'The claim limit resets after its window');
 
-    $db->exec("INSERT INTO rewards (name, cost, stock) VALUES ('Demo reward', 70, 1)");
+    $db->exec("INSERT INTO rewards (name, cost, stock, unit_cost_paise) VALUES ('Demo reward', 70, 1, 12000)");
     $reward = (int) $db->lastInsertId();
     expectRejection(fn () => redeemReward($db, $first, $reward, 60), 'cost changed', 'A stale screen cannot approve a higher price');
     check((int) $db->query('SELECT stock FROM rewards')->fetchColumn() === 1
@@ -118,12 +120,37 @@ try {
         && (int) $db->query('SELECT COUNT(*) FROM redemptions WHERE fulfilled_at IS NULL')->fetchColumn() === 1,
         'Redemption deducts points, reserves stock, and creates one pending request');
     expectRejection(fn () => redeemReward($db, $second, $reward, 70), 'unavailable', 'The last item cannot be redeemed twice');
+    check(preg_match('/\A[A-F0-9]{12}\z/', $db->query('SELECT pickup_ref FROM redemptions')->fetchColumn()) === 1,
+        'Redemption receives a pickup reference');
+    $db->exec('UPDATE rewards SET unit_cost_paise = 20000');
+    $month = $db->query("SELECT DATE_FORMAT(CURRENT_DATE, '%Y-%m-01')")->fetchColumn();
+    $insertBudget = $db->prepare('INSERT INTO reward_budgets (month_start, amount_paise) VALUES (?, 100000)');
+    $insertBudget->execute([$month]);
+    $budget = rewardBudget($db, $month);
+    check((int) $budget['budget'] === 100000 && (int) $budget['pending'] === 12000 && (int) $budget['unknown'] === 0,
+        'Pending redemption retains the factory cost saved at reservation');
+    $db->exec('UPDATE redemptions SET fulfilled_at = NOW()');
+    $budget = rewardBudget($db, $month);
+    check((int) $budget['fulfilled'] === 12000 && (int) $budget['pending'] === 0,
+        'Fulfillment moves the cost from pending to fulfilled');
 
     $db->exec('UPDATE rewards SET stock = 1');
     expectRejection(fn () => redeemReward($db, $first, $reward, 70), 'enough points', 'The wallet cannot go negative');
     $db->exec('UPDATE rewards SET active = FALSE');
     expectRejection(fn () => redeemReward($db, $second, $reward, 70), 'unavailable', 'Hidden rewards cannot be redeemed');
     check(claimBox($db, $first, $backup) === 100, 'An unused code is still claimable after unrelated failures');
+    adjustWallet($db, $first, $ownerId, 20, 'Manual check');
+    check(pointsBalance($db, $first) === 150 && (int) $db->query('SELECT owner_id FROM wallet_adjustments')->fetchColumn() === $ownerId,
+        'A wallet correction changes the balance and records the owner');
+    expectRejection(fn () => adjustWallet($db, $first, $ownerId, -151, 'Incorrect removal'), 'negative',
+        'A correction cannot make the wallet negative');
+    $verification = issuePasswordReset($db, $first);
+    $newPassword = bin2hex(random_bytes(12));
+    resetCustomerPassword($db, 'first@example.test', $verification, $newPassword);
+    check(password_verify($newPassword, $db->query("SELECT password_hash FROM accounts WHERE email = 'first@example.test'")->fetchColumn()),
+        'The owner-issued reset replaces the password');
+    expectRejection(fn () => resetCustomerPassword($db, 'first@example.test', $verification, $password), 'invalid',
+        'The same reset code cannot be used twice');
 } finally {
     foreach ($tables as $table) {
         $db->exec("DELETE FROM $table");

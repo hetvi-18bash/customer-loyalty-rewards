@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 require __DIR__ . '/../app/bootstrap.php';
 require __DIR__ . '/../app/rewards.php';
+require __DIR__ . '/../app/business.php';
 require __DIR__ . '/../app/web.php';
 require __DIR__ . '/../app/layout.php';
 require __DIR__ . '/../app/owner-actions.php';
@@ -51,13 +52,15 @@ try {
     $metrics = $db->query(
         'SELECT (SELECT COUNT(*) FROM box_codes) AS issued,
                 (SELECT COUNT(*) FROM box_codes WHERE claimed_at IS NOT NULL) AS claimed,
-                (SELECT COALESCE(SUM(delta), 0) FROM point_ledger) AS outstanding,
+                (SELECT COALESCE(SUM(delta), 0) FROM point_ledger)
+                    + (SELECT COALESCE(SUM(delta), 0) FROM wallet_adjustments) AS outstanding,
                 (SELECT COUNT(*) FROM redemptions WHERE fulfilled_at IS NULL) AS pending'
     )->fetch();
     $products = $db->query('SELECT id, name, points FROM products ORDER BY name')->fetchAll();
-    $rewards = $db->query('SELECT id, name, cost, stock, active FROM rewards ORDER BY name')->fetchAll();
+    $rewards = $db->query('SELECT id, name, cost, stock, active, unit_cost_paise, reorder_level FROM rewards ORDER BY name')->fetchAll();
+    $lowStock = array_filter($rewards, static fn (array $reward): bool => $reward['active'] && $reward['stock'] <= $reward['reorder_level']);
     $batches = $db->query(
-        'SELECT b.id, b.quantity, b.issued_at, p.name FROM code_batches b
+        'SELECT b.id, b.quantity, b.issued_at, b.lot_number, p.name FROM code_batches b
          JOIN products p ON p.id = b.product_id ORDER BY b.id DESC LIMIT 12'
     )->fetchAll();
     $batchFilter = is_string($_GET['batch'] ?? null) ? $_GET['batch'] : '';
@@ -96,11 +99,15 @@ try {
     } catch (FormError $error) {
         $codeDisplayError = $error->getMessage();
     }
-    $claims = $db->query(
-        'SELECT r.id, r.cost, r.created_at, r.fulfilled_at, w.name AS reward, a.name, a.email
+    $pickup = strtoupper(trim(query('pickup')));
+    $claimsQuery = $db->prepare(
+        'SELECT r.id, r.cost, r.created_at, r.fulfilled_at, r.ready_at, r.pickup_ref, w.name AS reward, a.name, a.email
          FROM redemptions r JOIN rewards w ON w.id = r.reward_id JOIN accounts a ON a.id = r.account_id
+         WHERE (? = \'\') OR r.pickup_ref = ?
          ORDER BY r.fulfilled_at IS NOT NULL, CASE WHEN r.fulfilled_at IS NULL THEN r.id END, r.id DESC LIMIT 30'
-    )->fetchAll();
+    );
+    $claimsQuery->execute([$pickup, $pickup]);
+    $claims = $claimsQuery->fetchAll();
     $available = true;
 } catch (Throwable $error) {
     logFailure($error);
@@ -123,6 +130,8 @@ pageStart('Factory dashboard', true, true);
                 <a href="#rewards">Manage rewards</a>
                 <a href="#redemptions">Redemptions</a>
                 <a href="#boxes">Box code activity</a>
+                <a href="customers.php">Customers</a>
+                <a href="reports.php">Reports and budget</a>
             </nav>
         </aside>
     <?php endif; ?>
@@ -136,10 +145,16 @@ pageStart('Factory dashboard', true, true);
                 <div class="metric"><strong><?= escape($metrics['outstanding']) ?></strong>Unspent points</div>
                 <div class="metric"><strong><?= escape($metrics['pending']) ?></strong>Pending rewards</div>
             </div>
+            <?php if ($lowStock !== []): ?>
+                <p class="message stock-alert"><strong>Low stock</strong> · <?= escape(implode(', ', array_map(
+                    static fn (array $reward): string => $reward['name'] . ' (' . $reward['stock'] . ' left)', $lowStock
+                ))) ?></p>
+            <?php endif; ?>
 
             <?php if ($issued !== null): ?>
                 <section class="panel receipt">
                     <h2>Box codes for batch #<?= escape($issued['id']) ?></h2>
+                    <p><a href="batch.php?id=<?= escape($issued['id']) ?>">Print labels</a> · <a href="batch.php?id=<?= escape($issued['id']) ?>&amp;format=csv">Download batch CSV</a></p>
                     <label>Print one code inside each sealed box. You can find these codes again in Box code activity.
                         <textarea rows="<?= min(12, count($issued['codes']) + 1) ?>" readonly spellcheck="false"><?= escape(implode("\n", $issued['codes'])) ?></textarea>
                     </label>
@@ -170,6 +185,7 @@ pageStart('Factory dashboard', true, true);
                                     <?php endforeach; ?>
                                 </select></label>
                                 <label>Number of codes <input type="number" name="quantity" min="1" max="25" value="1" required></label>
+                                <label>Lot number (optional) <input name="lot_number" maxlength="64"></label>
                                 <button name="action" value="issue">Issue codes</button>
                             </form>
                         <?php endif; ?>
@@ -184,6 +200,8 @@ pageStart('Factory dashboard', true, true);
                             <label>Reward name <input name="name" maxlength="100" required></label>
                             <label>Point cost <input type="number" name="cost" min="1" max="10000" required></label>
                             <label>Starting stock <input type="number" name="stock" min="0" max="10000" required></label>
+                            <label>Factory cost in rupees <input type="number" name="unit_cost" min="0" max="9999999.99" step=".01"></label>
+                            <label>Low-stock threshold <input type="number" name="reorder_level" min="0" max="10000" value="3" required></label>
                             <button name="action" value="reward">Add reward</button>
                         </form>
                     </section>
@@ -199,6 +217,9 @@ pageStart('Factory dashboard', true, true);
                                         <input type="hidden" name="reward" value="<?= escape($reward['id']) ?>">
                                         <label>Point cost <input type="number" name="cost" min="1" max="10000" value="<?= escape($reward['cost']) ?>" required></label>
                                         <label>Units to add <input type="number" name="restock" min="0" max="10000" value="0" required></label>
+                                        <label>Factory cost in rupees <input type="number" name="unit_cost" min="0" max="9999999.99" step=".01"
+                                            value="<?= $reward['unit_cost_paise'] === null ? '' : escape(number_format((int) $reward['unit_cost_paise'] / 100, 2, '.', '')) ?>"></label>
+                                        <label>Low-stock threshold <input type="number" name="reorder_level" min="0" max="10000" value="<?= escape($reward['reorder_level']) ?>" required></label>
                                         <label>Visibility <select name="active">
                                             <option value="1" <?= $reward['active'] ? 'selected' : '' ?>>Visible</option>
                                             <option value="0" <?= !$reward['active'] ? 'selected' : '' ?>>Hidden</option>
@@ -213,16 +234,22 @@ pageStart('Factory dashboard', true, true);
 
                 <section class="panel" id="redemptions">
                     <h2>Redemptions</h2>
-                    <?php if ($claims === []): ?><p class="muted">Redeemed rewards will appear here.</p><?php endif; ?>
+                    <form class="row" method="get" action="owner.php#redemptions">
+                        <label>Pickup reference <input name="pickup" value="<?= escape($pickup) ?>" maxlength="12" spellcheck="false"></label>
+                        <button class="secondary compact">Find redemption</button>
+                        <?php if ($pickup !== ''): ?><a href="owner.php#redemptions">Clear filter</a><?php endif; ?>
+                    </form>
+                    <?php if ($claims === []): ?><p class="muted"><?= $pickup === '' ? 'Redeemed rewards will appear here.' : 'No redemption found for that reference.' ?></p><?php endif; ?>
                     <ul class="entries">
                         <?php foreach ($claims as $claim): ?>
                             <li class="row">
                                 <div>
                                     <strong>#<?= escape($claim['id']) ?> · <?= escape($claim['reward']) ?></strong>
                                     <div class="muted"><?= escape($claim['name']) ?> · <?= escape($claim['email']) ?> · <?= escape($claim['cost']) ?> points</div>
+                                    <div>Pickup <span class="code-text"><?= escape($claim['pickup_ref']) ?></span></div>
                                     <div class="muted"><?= escape($claim['created_at']) ?>
                                         <span class="status <?= $claim['fulfilled_at'] === null ? 'status-pending' : 'status-complete' ?>">
-                                            <?= $claim['fulfilled_at'] === null ? 'Pending' : 'Fulfilled' ?>
+                                            <?= $claim['fulfilled_at'] !== null ? 'Fulfilled' : ($claim['ready_at'] !== null ? 'Ready' : 'Pending') ?>
                                         </span>
                                     </div>
                                 </div>
@@ -230,6 +257,7 @@ pageStart('Factory dashboard', true, true);
                                     <form method="post">
                                         <?php csrfField(); ?>
                                         <input type="hidden" name="redemption" value="<?= escape($claim['id']) ?>">
+                                        <?php if ($claim['ready_at'] === null): ?><button class="secondary compact" name="action" value="ready">Mark ready</button><?php endif; ?>
                                         <button class="compact" name="action" value="fulfill">Mark fulfilled</button>
                                     </form>
                                 <?php endif; ?>
@@ -251,9 +279,12 @@ pageStart('Factory dashboard', true, true);
                         <p class="muted">Recent batches</p>
                         <div class="pagenav">
                             <?php foreach ($batches as $batch): ?>
-                                <a href="?batch=<?= escape($batch['id']) ?>#boxes">#<?= escape($batch['id']) ?> · <?= escape($batch['name']) ?> (<?= escape($batch['quantity']) ?>)</a>
+                                <a href="?batch=<?= escape($batch['id']) ?>#boxes">#<?= escape($batch['id']) ?> · <?= escape($batch['name']) ?><?= $batch['lot_number'] === null ? '' : ' · ' . escape($batch['lot_number']) ?> (<?= escape($batch['quantity']) ?>)</a>
                             <?php endforeach; ?>
                         </div>
+                    <?php endif; ?>
+                    <?php if ($batchId && $codes !== []): ?>
+                        <p><a href="batch.php?id=<?= escape($batchId) ?>">Print batch labels</a> · <a href="batch.php?id=<?= escape($batchId) ?>&amp;format=csv">Download batch CSV</a></p>
                     <?php endif; ?>
                     <?php if ((int) $counts['legacy'] > 0): ?>
                         <details class="restore-boxes">

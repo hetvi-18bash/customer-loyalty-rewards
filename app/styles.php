@@ -169,13 +169,38 @@
     th { background: #f6f8fe; color: #42506c; white-space: nowrap; }
     .compact { min-height: 2.25rem; font-size: .88rem; padding: .35rem .65rem; }
     .receipt { background: #ecf0ff; border-color: #c8d2ff; }
+    .stock-alert { color: #704a0e; background: #fff6e0; border-color: #edcf91; }
+    .metric-over strong { color: #8c282e; }
+    .directory-layout { display: grid; grid-template-columns: minmax(15rem, 1fr) minmax(0, 2fr); gap: 1.15rem; align-items: start; }
+    .detail-stack { margin-top: 0; }
+    .report-filters { display: flex; flex-wrap: wrap; align-items: end; gap: .65rem; margin-bottom: .9rem; }
+    #performance .grid-two { margin: 1rem 0 1.3rem; }
+    .label-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); gap: .75rem; }
+    .box-label {
+        break-inside: avoid;
+        display: grid;
+        justify-items: center;
+        gap: .24rem;
+        padding: .65rem;
+        border: 1px solid var(--border);
+        border-radius: .5rem;
+        background: #fff;
+        text-align: center;
+        overflow-wrap: anywhere;
+    }
+    @media print {
+        :root { color: #000; background: #fff; }
+        .bar, .no-print { display: none; }
+        .frame { width: 100%; padding: 0; }
+        .box-label { border: 1px solid #555; border-radius: 0; }
+    }
     @media (max-width: 60rem) {
         .owner-layout { grid-template-columns: 1fr; }
         .dashboard-rail { position: static; margin-bottom: .12rem; }
         .dashboard-nav { display: flex; flex-wrap: wrap; }
     }
     @media (max-width: 46rem) {
-        .signin, .customer-grid, .grid-two { grid-template-columns: 1fr; }
+        .signin, .customer-grid, .grid-two, .directory-layout { grid-template-columns: 1fr; }
         .intro { min-height: 15.8rem; }
         .intro h1 { max-width: 17ch; }
         .signin-art { object-position: center 64%; }

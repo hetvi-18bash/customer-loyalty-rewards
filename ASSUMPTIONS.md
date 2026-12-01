@@ -9,3 +9,6 @@
 | Fulfillment | A successful redemption deducts points and reserves one item immediately. An owner marks it fulfilled when handed over. The demo uses manual collection and has no shipping, cancellation, or refund workflow. |
 | Factory setup | A CLI command provisions the one factory owner. The public registration form creates customer accounts. The dashboard shows totals, issued batches, recent codes, reward stock, and fulfillment work. |
 | Presentation | The app and database run on localhost. phpMyAdmin handles schema import and database administration. Use synthetic customer and product information for a rehearsal. |
+| Owner operations | The factory owner runs packaging exports, inventory, customer corrections, pickup, and reporting. Rewards at or below their stock threshold are flagged in the dashboard. |
+| Reward budget | The owner enters a monthly budget and a factory cost in rupees per reward. Cost snapshots are grouped by redemption month. A missing historical cost is shown as unknown. The budget is informational and redemptions still depend on stock and points. |
+| Pickup and recovery | The customer sees a pickup reference and ready notice in the portal. The owner privately shares a single-use 30-minute reset code after verifying customer identity. |

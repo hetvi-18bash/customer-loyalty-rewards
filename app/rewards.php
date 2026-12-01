@@ -41,21 +41,21 @@ function normalizeBoxCode(string $input): string
     return strlen($input) <= 50 ? strtoupper(preg_replace('/[\s-]+/', '', $input)) : '';
 }
 
-function issueBatch(PDO $db, int $productId, int $quantity): array
+function issueBatch(PDO $db, int $productId, int $quantity, ?string $lotNumber = null): array
 {
     if ($quantity < 1 || $quantity > 25) {
         throw new FormError('Choose between 1 and 25 codes.');
     }
     $key = boxCodeKey();
-    return transaction($db, function () use ($db, $productId, $quantity, $key) {
+    return transaction($db, function () use ($db, $productId, $quantity, $key, $lotNumber) {
         $lookup = $db->prepare('SELECT points FROM products WHERE id = ?');
         $lookup->execute([$productId]);
         $points = $lookup->fetchColumn();
         if ($points === false) {
             throw new FormError('Select an existing product.');
         }
-        $batch = $db->prepare('INSERT INTO code_batches (product_id, quantity) VALUES (?, ?)');
-        $batch->execute([$productId, $quantity]);
+        $batch = $db->prepare('INSERT INTO code_batches (product_id, quantity, lot_number) VALUES (?, ?, ?)');
+        $batch->execute([$productId, $quantity, $lotNumber]);
         $batchId = (int) $db->lastInsertId();
         $insert = $db->prepare('INSERT INTO box_codes (batch_id, code_hash, suffix, points, encrypted_code) VALUES (?, ?, ?, ?, ?)');
         $codes = [];
@@ -156,8 +156,11 @@ function claimBox(PDO $db, int $accountId, string $input): int
 
 function pointsBalance(PDO $db, int $accountId): int
 {
-    $lookup = $db->prepare('SELECT COALESCE(SUM(delta), 0) FROM point_ledger WHERE account_id = ?');
-    $lookup->execute([$accountId]);
+    $lookup = $db->prepare(
+        'SELECT (SELECT COALESCE(SUM(delta), 0) FROM point_ledger WHERE account_id = ?)
+              + (SELECT COALESCE(SUM(delta), 0) FROM wallet_adjustments WHERE account_id = ?)'
+    );
+    $lookup->execute([$accountId, $accountId]);
     return (int) $lookup->fetchColumn();
 }
 
@@ -165,7 +168,7 @@ function redeemReward(PDO $db, int $accountId, int $rewardId, int $expectedCost)
 {
     transaction($db, function () use ($db, $accountId, $rewardId, $expectedCost) {
         lockCustomer($db, $accountId);
-        $lookup = $db->prepare('SELECT id, cost, stock, active FROM rewards WHERE id = ? FOR UPDATE');
+        $lookup = $db->prepare('SELECT id, cost, stock, active, unit_cost_paise FROM rewards WHERE id = ? FOR UPDATE');
         $lookup->execute([$rewardId]);
         $reward = $lookup->fetch();
         if ($reward === false || !(bool) $reward['active'] || (int) $reward['stock'] < 1) {
@@ -180,8 +183,10 @@ function redeemReward(PDO $db, int $accountId, int $rewardId, int $expectedCost)
         }
         $reserve = $db->prepare('UPDATE rewards SET stock = stock - 1 WHERE id = ?');
         $reserve->execute([$rewardId]);
-        $create = $db->prepare('INSERT INTO redemptions (account_id, reward_id, cost) VALUES (?, ?, ?)');
-        $create->execute([$accountId, $rewardId, $cost]);
+        $create = $db->prepare(
+            'INSERT INTO redemptions (account_id, reward_id, cost, unit_cost_paise, pickup_ref) VALUES (?, ?, ?, ?, ?)'
+        );
+        $create->execute([$accountId, $rewardId, $cost, $reward['unit_cost_paise'], strtoupper(bin2hex(random_bytes(6)))]);
         $redemptionId = (int) $db->lastInsertId();
         $entry = $db->prepare('INSERT INTO point_ledger (account_id, delta, redemption_id) VALUES (?, ?, ?)');
         $entry->execute([$accountId, -$cost, $redemptionId]);

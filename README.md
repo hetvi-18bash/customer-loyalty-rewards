@@ -1,12 +1,13 @@
 # Customer Loyalty Rewards
 
-Box Rewards lets customers claim points from codes printed inside product boxes and spend those points on factory rewards. The factory owner issues codes, monitors claims, manages the reward catalog, and fulfills redemptions.
+Box Rewards lets customers scan or enter codes printed inside product boxes and spend points on factory rewards. The factory owner prints labels, monitors claims and budgets, manages customers and inventory, and handles reward pickup.
 
 ## Stack
 
-- PHP 8.2 or later with PDO MySQL and Sodium.
+- PHP 8.2 or later with PDO MySQL, Sodium, GD, and mbstring.
 - MySQL or MariaDB with InnoDB. phpMyAdmin manages the local database.
 - Server-rendered HTML and CSS with PHP form handling and sessions.
+- Composer installs the PHP library used to render QR labels. [PHP QR Code documentation](https://github.com/chillerlan/php-qrcode)
 
 ## Run locally on Windows
 
@@ -17,30 +18,36 @@ Box Rewards lets customers claim points from codes printed inside product boxes 
    ~~~powershell
    & 'C:\xampp\php\php.exe' -r "echo bin2hex(random_bytes(32)), PHP_EOL;"
    ~~~
-4. From PowerShell in the project folder, create the owner. Choose an owner username and email, then save the generated password privately. The factory portal signs in with the username, and the customer portal signs in with email.
+4. From PowerShell in the project folder, run `composer install` using the configured PHP installation. Set `APP_URL` to the customer portal address printed in QR labels. A phone on another device needs a portal URL it can reach.
+5. Create the owner. Choose an owner username and email, then save the generated password privately. The factory portal signs in with the username, and the customer portal signs in with email.
 
    ~~~powershell
    & 'C:\xampp\php\php.exe' database/create-owner.php factory-owner owner@example.test
    ~~~
 
-5. In the project folder, start the PHP server. Leave the terminal open throughout the demonstration.
+6. In the project folder, start the PHP server. Leave the terminal open throughout the demonstration.
 
    ~~~powershell
    & 'C:\xampp\php\php.exe' -S 127.0.0.1:8010 -t public
    ~~~
 
-6. Open the [customer portal](http://localhost:8010/) and [factory dashboard](http://localhost:8010/owner.php) in separate browser profiles or a normal window and an InPrivate window. Both views share the same database.
+7. Open the [customer portal](http://localhost:8010/) and [factory dashboard](http://localhost:8010/owner.php) in separate browser profiles or a normal window and an InPrivate window. Both views share the same database.
 
 For an existing installation created before owner usernames were added, import `database/add-owner-username.sql` once in phpMyAdmin. The migration assigns `owner-<id>` to each existing owner. Their passwords carry over and they sign in again using the assigned username. Fresh installations only need `database/schema.sql`.
 
 For an existing installation from before full-code display, import `database/add-full-box-codes.sql` once and configure `BOX_CODE_KEY`. The owner can use **Restore earlier codes** in **Box code activity** to paste previously saved or printed originals. Restoring a code preserves its claim or void status.
 
+For an installation from before the budget and pickup update, import `database/add-business-tools.sql` once. Earlier redemptions receive pickup references. Their factory costs remain unknown until supported by historical records. Customers with sessions from the older version sign in again after the upgrade.
+
 ## Live demo
 
-1. As the factory owner, create a product worth **120 points**, a reward costing **80 points** with **1** in stock, and a batch of at least two box codes. Find the full codes in the batch receipt or **Box code activity**.
-2. Register a customer with a demo email. Claim a code and show the **120-point** wallet and its activity entry. Submit the same code again to show the rejection.
-3. Redeem the reward and show the **40-point** balance, the pending request, and the decrease in stock.
-4. As the owner, refresh the dashboard to view the claim and redemption. Mark the reward fulfilled and show the change in customer activity. To demonstrate invalidation, void an unused code and try claiming it.
+1. As the owner, create a product worth **120 points** and a reward costing **80 points** with **1** in stock and a **₹120** factory cost. Issue at least two box codes with a lot number. Open **Print labels** and **Download batch CSV**.
+2. Open a label’s QR link in the customer browser, register or sign in, and confirm the claim. The wallet shows **120 points**. Submit the same code again to show the rejection.
+3. Redeem the reward to leave **40 points**. Use the customer’s pickup reference to find it in the owner queue. Mark it ready, refresh the customer page to show the pickup notice, then mark it fulfilled after collection.
+4. Open **Reports and budget**. Set a monthly budget and compare pending and fulfilled factory costs. Use the date filters to show product and batch claims, repeat claimers, and popular rewards.
+5. Open **Customers**, search by customer email, and record a correction with a reason. To demonstrate recovery, issue a one-time reset code and open **Reset password** in the customer portal.
+
+The demo shows pickup notices in the customer portal. Factory staff share password reset codes privately after verifying customer identity. Keep printed QR labels inside sealed boxes and restrict access to web server logs because the initial scan link contains a claim code.
 
 ## Tests
 
@@ -54,6 +61,6 @@ Verification used PHP 8.4.28 and MariaDB 11.4.10.
 
 | Check | Result |
 | --- | --- |
-| PHP integration suite | 24 passed. Covered owner usernames, password hashing, encrypted box codes, original-code restoration, claim limits, stale reward prices, stock, and wallet balances. |
-| Edge customer and owner workflows | Passed account creation, batch issuance, owner-only full-code display, code voiding, role checks, and fulfillment. The activity page was checked with 53 codes across two pages. Verified the customer view at 390 pixels wide. |
+| PHP integration suite | 32 passed. Covered box claims, lot tracking, encrypted code recovery, stock, wallet corrections, cost snapshots, and single-use password resets. |
+| Edge customer and owner workflows | Passed QR label decoding, batch CSV download, scan prefill through signup, pickup search and notifications, customer search, audited corrections, password recovery, and budget reporting. The activity page was checked with 53 codes across two pages. |
 | Concurrent requests | Two PHP processes accepted simultaneous requests. One claim succeeded for a shared code, and one redemption succeeded for the last item. |

@@ -19,6 +19,7 @@ CREATE TABLE IF NOT EXISTS code_batches (
     id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     product_id INT UNSIGNED NOT NULL,
     quantity SMALLINT UNSIGNED NOT NULL,
+    lot_number VARCHAR(64) NULL,
     issued_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (product_id) REFERENCES products(id)
 ) ENGINE=InnoDB;
@@ -42,6 +43,8 @@ CREATE TABLE IF NOT EXISTS rewards (
     name VARCHAR(100) NOT NULL UNIQUE,
     cost SMALLINT UNSIGNED NOT NULL,
     stock SMALLINT UNSIGNED NOT NULL,
+    unit_cost_paise INT UNSIGNED NULL,
+    reorder_level SMALLINT UNSIGNED NOT NULL DEFAULT 3,
     active BOOLEAN NOT NULL DEFAULT TRUE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
@@ -50,10 +53,37 @@ CREATE TABLE IF NOT EXISTS redemptions (
     account_id INT UNSIGNED NOT NULL,
     reward_id INT UNSIGNED NOT NULL,
     cost SMALLINT UNSIGNED NOT NULL,
+    unit_cost_paise INT UNSIGNED NULL,
+    pickup_ref CHAR(12) CHARACTER SET ascii COLLATE ascii_bin NOT NULL UNIQUE,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    ready_at DATETIME NULL,
     fulfilled_at DATETIME NULL,
     FOREIGN KEY (account_id) REFERENCES accounts(id),
     FOREIGN KEY (reward_id) REFERENCES rewards(id)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS wallet_adjustments (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    account_id INT UNSIGNED NOT NULL,
+    owner_id INT UNSIGNED NOT NULL,
+    delta INT NOT NULL CHECK (delta <> 0),
+    reason VARCHAR(160) NOT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (account_id) REFERENCES accounts(id),
+    FOREIGN KEY (owner_id) REFERENCES accounts(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS reward_budgets (
+    month_start DATE PRIMARY KEY,
+    amount_paise INT UNSIGNED NOT NULL
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS password_resets (
+    account_id INT UNSIGNED PRIMARY KEY,
+    token_hash CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL UNIQUE,
+    expires_at DATETIME NOT NULL,
+    used_at DATETIME NULL,
+    FOREIGN KEY (account_id) REFERENCES accounts(id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
 CREATE TABLE IF NOT EXISTS point_ledger (

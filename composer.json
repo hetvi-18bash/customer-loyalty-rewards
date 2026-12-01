@@ -1,0 +1,17 @@
+{
+    "name": "local/box-rewards",
+    "description": "PHP customer loyalty rewards application",
+    "type": "project",
+    "require": {
+        "php": "^8.2",
+        "ext-gd": "*",
+        "ext-mbstring": "*",
+        "ext-pdo_mysql": "*",
+        "ext-sodium": "*",
+        "chillerlan/php-qrcode": "^6.0"
+    },
+    "config": {
+        "platform": { "php": "8.2.0" },
+        "sort-packages": true
+    }
+}

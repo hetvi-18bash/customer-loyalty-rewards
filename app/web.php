@@ -13,7 +13,7 @@ function startWeb(): void
     header('Cache-Control: no-store');
     header('Referrer-Policy: no-referrer');
     header('X-Content-Type-Options: nosniff');
-    header("Content-Security-Policy: default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
+    header("Content-Security-Policy: default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
     session_start([
         'use_strict_mode' => 1,
         'cookie_httponly' => true,
@@ -33,6 +33,11 @@ function escape(string|int $value): string
 function post(string $key): string
 {
     return is_string($_POST[$key] ?? null) ? $_POST[$key] : '';
+}
+
+function query(string $key): string
+{
+    return is_string($_GET[$key] ?? null) ? $_GET[$key] : '';
 }
 
 function numberField(string $key, string $label, int $min, int $max): int
@@ -74,9 +79,9 @@ function currentAccount(PDO $db): ?array
     if ($account === false) {
         return null;
     }
-    if ($account['role'] === 'owner'
-        && !hash_equals(hash('sha256', $account['password_hash']), $_SESSION['owner_auth'] ?? '')) {
-        unset($_SESSION['account_id'], $_SESSION['owner_auth']);
+    $version = $_SESSION['auth_version'] ?? $_SESSION['owner_auth'] ?? '';
+    if (!hash_equals(hash('sha256', $account['password_hash']), $version)) {
+        unset($_SESSION['account_id'], $_SESSION['owner_auth'], $_SESSION['auth_version']);
         return null;
     }
     unset($account['password_hash']);
@@ -85,10 +90,12 @@ function currentAccount(PDO $db): ?array
 
 function authenticate(PDO $db, string $requiredRole): void
 {
-    $ownerAuth = null;
-    if ($requiredRole === 'customer' && post('action') === 'register') {
+    $action = post('action');
+    if ($requiredRole === 'customer' && $action === 'register') {
         $accountId = createAccount($db, post('name'), post('email'), post('password'));
-    } elseif (post('action') === 'login') {
+    } elseif ($requiredRole === 'customer' && $action === 'reset') {
+        $accountId = resetCustomerPassword($db, post('email'), post('reset_code'), post('password'));
+    } elseif ($action === 'login') {
         if ($requiredRole === 'owner') {
             $identifier = ownerUsername(post('username'));
             $lookup = $db->prepare("SELECT id, password_hash FROM accounts WHERE owner_username = ? AND role = 'owner'");
@@ -106,17 +113,37 @@ function authenticate(PDO $db, string $requiredRole): void
                 : 'The email or password did not match.');
         }
         $accountId = (int) $account['id'];
-        if ($requiredRole === 'owner') {
-            $ownerAuth = hash('sha256', $account['password_hash']);
-        }
     } else {
         throw new FormError('Select a valid action.');
     }
-    session_regenerate_id(true);
-    $_SESSION = ['account_id' => $accountId];
-    if ($ownerAuth !== null) {
-        $_SESSION['owner_auth'] = $ownerAuth;
+    $lookup = $db->prepare('SELECT password_hash FROM accounts WHERE id = ?');
+    $lookup->execute([$accountId]);
+    $hash = $lookup->fetchColumn();
+    if ($hash === false) {
+        throw new FormError('Please sign in again.');
     }
+    if ($action === 'login' && !hash_equals($hash, $account['password_hash'])) {
+        throw new FormError('Please sign in again.');
+    }
+    $pending = $_SESSION['pending_box_code'] ?? null;
+    session_regenerate_id(true);
+    $_SESSION = ['account_id' => $accountId, 'auth_version' => hash('sha256', $hash)];
+    if ($pending !== null && $requiredRole === 'customer') {
+        $_SESSION['pending_box_code'] = $pending;
+    }
+}
+
+function factoryAccount(PDO $db): array
+{
+    $account = currentAccount($db);
+    if ($account === null) {
+        redirect('owner.php');
+    }
+    if ($account['role'] !== 'owner') {
+        http_response_code(403);
+        exit('Factory access only.');
+    }
+    return $account;
 }
 
 function logout(string $route): never
